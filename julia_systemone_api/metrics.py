@@ -23,6 +23,10 @@ QUESTIONS = Histogram(
     buckets=(1, 2, 4, 8, 16, 32, 64, 128), registry=REGISTRY,
 )
 
+# Initialize status counters so the first request contributes to rate calculations.
+for status in ("200", "400", "422", "500", "503"):
+    REQUESTS.labels(status=status)
+
 
 def response() -> Response:
     return Response(generate_latest(REGISTRY), headers={"Content-Type": CONTENT_TYPE_LATEST})
