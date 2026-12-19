@@ -6,3 +6,4 @@ transformers==5.0.0
 safetensors>=0.5,<1
 numpy>=1.26,<3
 setuptools>=70
+prometheus-client==0.22.1

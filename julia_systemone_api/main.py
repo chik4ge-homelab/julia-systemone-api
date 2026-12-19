@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from . import metrics
 from .schemas import SystemOneRequest
 
 
@@ -104,6 +105,10 @@ def create_app(model_loader: Callable[[], Any] | None = None) -> FastAPI:
 
     application = FastAPI(title="Julia SystemOne API", version="1.0.0", lifespan=lifespan)
 
+    @application.get("/metrics", include_in_schema=False)
+    async def metrics_endpoint():
+        return metrics.response()
+
     @application.middleware("http")
     async def request_logging(request: Request, call_next):
         started = time.perf_counter()
@@ -114,13 +119,22 @@ def create_app(model_loader: Callable[[], Any] | None = None) -> FastAPI:
         request.state.question_count = 0
         request.state.inference_latency_ms = None
         status_code = 500
+        track_metrics = request.method == "POST" and request.url.path == "/v1/systemone"
+        if track_metrics:
+            metrics.IN_PROGRESS.inc()
         try:
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Request-ID"] = request_id
             return response
         finally:
-            total_ms = (time.perf_counter() - started) * 1000
+            elapsed = time.perf_counter() - started
+            total_ms = elapsed * 1000
+            if track_metrics:
+                metrics.record_request(
+                    status_code, elapsed, request.state.inference_latency_ms, request.state.question_count
+                )
+                metrics.IN_PROGRESS.dec()
             _log(
                 "request_completed",
                 request_id=request_id,

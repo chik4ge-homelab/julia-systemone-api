@@ -272,3 +272,29 @@ def test_not_ready_until_model_load_finishes():
         while test_client.get("/health/ready").status_code != 200 and time.monotonic() < deadline:
             time.sleep(0.01)
         assert test_client.get("/health/ready").status_code == 200
+
+
+def test_metrics_count_only_inference_requests(client):
+    from julia_systemone_api.metrics import REGISTRY
+
+    test_client, _ = client
+    labels = {"status": "200"}
+    before = REGISTRY.get_sample_value("julia_systemone_requests_total", labels) or 0
+    test_client.get("/health/ready")
+    response = test_client.post(
+        "/v1/systemone",
+        json={
+            "model": "julia-1",
+            "state": "test",
+            "questions": {
+                "route": {"type": "choice", "instructions": "Choose", "criteria": {"a": "A", "b": "B"}}
+            },
+        },
+    )
+    assert response.status_code == 200
+    result = test_client.get("/metrics")
+    assert result.status_code == 200
+    assert 'julia_systemone_requests_total{status="200"}' in result.text
+    assert "julia_systemone_inference_duration_seconds_count" in result.text
+    assert REGISTRY.get_sample_value("julia_systemone_requests_total", labels) == before + 1
+    assert REGISTRY.get_sample_value("julia_systemone_requests_in_progress") == 0
